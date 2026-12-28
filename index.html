@@ -162,23 +162,40 @@ const vibre = m => { try { navigator.vibrate && navigator.vibrate(m); } catch (e
 /* ============================================================
    Son : tout est synthétisé, aucun fichier
    ============================================================ */
+const VOLUME = 6;
 const Son = {
   ctx: null, muet: false, dernier: 0,
   init() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {}); return; }
+    this.reveille(); if (this.ctx) { if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); return; }
     try {
       const C = this.ctx = new (window.AudioContext || window.webkitAudioContext)();
-      this.out = C.createGain(); this.out.gain.value = this.muet ? 0 : .8; this.out.connect(C.destination);
+      this.out = C.createGain(); this.out.gain.value = this.muet ? 0 : VOLUME;
+      const lim = C.createDynamicsCompressor(), fin = C.createGain(); lim.threshold.value = -14; lim.knee.value = 8; lim.ratio.value = 14; lim.attack.value = .003; lim.release.value = .18; fin.gain.value = .8;
+      this.out.connect(lim).connect(fin).connect(C.destination); if (C.state !== 'running') C.resume().catch(() => {});
       const n = this.bruit = C.createBuffer(1, C.sampleRate * 2, C.sampleRate), d = n.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       const s = C.createBufferSource(); s.buffer = n; s.loop = true;
-      const f = C.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 260;
-      this.feu = C.createGain(); this.feu.gain.value = .07; s.connect(f).connect(this.feu).connect(this.out); s.start();
+      const f = C.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 600;
+      this.feu = C.createGain(); this.feu.gain.value = .045; s.connect(f).connect(this.feu).connect(this.out); s.start();
       const craque = () => { if (this.feu.gain.value > .01) this.souffle(rnd(900, 3500), rnd(.01, .04), rnd(.03, .13)); setTimeout(craque, rnd(60, 520)); };
       craque();
     } catch (e) { this.ctx = null; }
   },
-  coupe(m) { this.muet = m; if (this.ctx) this.out.gain.value = m ? 0 : .8; },
+  coupe(m) { this.muet = m; if (this.ctx) this.out.gain.value = m ? 0 : VOLUME; if (this.piste) m ? this.piste.pause() : this.piste.play().catch(() => {}); if (!m) this.tada(); },
+  /* iPhone : sans ça, le bouton « silencieux » coupe aussi le son du site */
+  reveille() {
+    try {
+      if (navigator.audioSession) { navigator.audioSession.type = 'playback'; return; }
+      if (!/iP(hone|ad|od)|Macintosh/.test(navigator.userAgent) || !navigator.maxTouchPoints || this.muet) return;
+      if (!this.piste) {
+        const n = 4000, d = new DataView(new ArrayBuffer(44 + n)), t = (o, x) => [...x].forEach((c, i) => d.setUint8(o + i, c.charCodeAt(0)));
+        t(0, 'RIFF'); d.setUint32(4, 36 + n, true); t(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, 8000, true); d.setUint32(28, 8000, true); d.setUint16(32, 1, true); d.setUint16(34, 8, true); t(36, 'data'); d.setUint32(40, n, true);
+        for (let i = 0; i < n; i++) d.setUint8(44 + i, 128);
+        this.piste = new Audio(URL.createObjectURL(new Blob([d], { type: 'audio/wav' }))); this.piste.loop = true; this.piste.setAttribute('playsinline', '');
+      }
+      if (this.piste.paused) this.piste.play().catch(() => {});
+    } catch (e) {}
+  },
   souffle(freq, duree, vol, type = 'bandpass') {
     const C = this.ctx; if (!C) return;
     const s = C.createBufferSource(); s.buffer = this.bruit;
@@ -209,6 +226,8 @@ const Son = {
   }
 };
 addEventListener('pointerup', () => Son.init());
+addEventListener('touchend', () => Son.init(), { passive: true });
+document.addEventListener('visibilitychange', () => { if (!Son.ctx) return; if (document.hidden) { Son.ctx.suspend().catch(() => {}); Son.piste && Son.piste.pause(); } else { Son.ctx.resume().catch(() => {}); Son.piste && !Son.muet && Son.piste.play().catch(() => {}); } });
 addEventListener('click', () => Son.init());
 $('#son').onclick = () => { const m = !Son.muet; Son.coupe(m); $('#son').setAttribute('aria-pressed', m); $('#son').setAttribute('aria-label', m ? 'Remettre le son' : 'Couper le son'); };
 
@@ -696,7 +715,7 @@ const saute = async P => { ombres = 1; await anime(.5, (_, k) => { P.g.position.
 const accueil = async () => {
   G = creePaquet(1); pose(G);
   const b = $('#entrer'); b.disabled = false; b.textContent = 'Entrer au chaud'; await clic(b);
-  Son.init(); Son.musique(.045); $('#accueil').classList.add('part'); setTimeout(() => $('#accueil').hidden = true, 800); await vole(PLAN.salon, 2.6);
+  Son.init(); Son.musique(.1); $('#accueil').classList.add('part'); setTimeout(() => $('#accueil').hidden = true, 800); await vole(PLAN.salon, 2.6);
   mot('Il y a un cadeau à ton nom. Touche-le.');
   await new Promise(ok => {
     let x0 = 0, gliss = 0, bas = false, relance = setInterval(() => { saute(G); Son.pop(); mot(pick(['Le gros, là. Au pied du sapin.', 'Il s’impatiente.', 'Il y a écrit « ' + PRENOM + ' » dessus. C’est toi, non ?'])); }, 7500);
